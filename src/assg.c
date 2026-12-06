@@ -1,6 +1,4 @@
-/* a2 A* pathfinding.
- * pass --weighted for the extension version.
- */
+/* a2 A* pathfinding. */
 #include <ctype.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -9,10 +7,6 @@
 #include <string.h>
 
 #include "assg.h"
-
-#ifndef WEIGHTED_ASTAR
-#define WEIGHTED_ASTAR 0
-#endif
 
 #define INITIAL_CAPACITY 16
 #define MAX_LINE_VALUES 8
@@ -49,9 +43,6 @@ typedef struct {
 static const int dx[4] = {-1, 1, 0, 0};
 static const int dy[4] = {0, 0, 1, -1};
 
-static bool weighted_costs = false;
-static long long h_max = 0; /* filled in right before the search starts */
-
 static int clamp_to_int(long long value) {
     if (value > INT_MAX) {
         return INT_MAX;
@@ -74,20 +65,8 @@ static long long manhattan(long long x1, long long y1, long long x2, long long y
     return d1 + d2;
 }
 
-// 5 at the goal (h == 0), down to 1 when h == h_max
-static long long terrain_weight(long long h) {
-    if (h_max <= 0 || h <= 0) {
-        return 5;
-    }
-    if (h >= h_max) {
-        return 1;
-    }
-    return 5 - (4 * h + h_max - 1) / h_max;
-}
-
 static int calc_f(int g, int h) {
-    long long w = weighted_costs ? terrain_weight(h) : 1;
-    return clamp_to_int((long long)g + w * h);
+    return clamp_to_int((long long)g + h);
 }
 
 Node *create_node(int x, int y, int g, int h, Node *parent) {
@@ -472,20 +451,6 @@ static bool is_wall(const Grid *grid, long long x, long long y) {
     return false;
 }
 
-// h_max = biggest Manhattan distance from any grid corner to the goal
-static long long max_corner_distance(const Grid *grid, long long goal_x, long long goal_y) {
-    long long best = 0;
-    long long d = manhattan(grid->min_x, grid->min_y, goal_x, goal_y);
-    if (d > best) best = d;
-    d = manhattan(grid->min_x, grid->max_y, goal_x, goal_y);
-    if (d > best) best = d;
-    d = manhattan(grid->max_x, grid->min_y, goal_x, goal_y);
-    if (d > best) best = d;
-    d = manhattan(grid->max_x, grid->max_y, goal_x, goal_y);
-    if (d > best) best = d;
-    return best;
-}
-
 static int calc_h(int x, int y, int goal_x, int goal_y) {
     return clamp_to_int(manhattan(x, y, goal_x, goal_y));
 }
@@ -564,7 +529,7 @@ static void run_astar(const Grid *grid, int start_x, int start_y, int goal_x, in
     closed_list_free(&closed_list);
 }
 
-static int run_search(FILE *input, LineBuffer *line, char *first_text, bool weighted) {
+static int run_search(FILE *input, LineBuffer *line, char *first_text) {
     long long start_x;
     long long start_y;
     long long goal_x;
@@ -591,29 +556,13 @@ static int run_search(FILE *input, LineBuffer *line, char *first_text, bool weig
            grid.min_x, grid.min_y, grid.width, grid.height);
     puts("Start Search:");
 
-    weighted_costs = weighted;
-    h_max = max_corner_distance(&grid, goal_x, goal_y);
     run_astar(&grid, (int)start_x, (int)start_y, (int)goal_x, (int)goal_y);
-    weighted_costs = false;
 
     free(walls.items);
     return EXIT_SUCCESS;
 }
 
-int main(int argc, char *argv[]) {
-    bool weighted = WEIGHTED_ASTAR != 0;
-    int i;
-    for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--weighted") == 0 || strcmp(argv[i], "-w") == 0) {
-            weighted = true;
-        } else if (strcmp(argv[i], "--standard") == 0 || strcmp(argv[i], "-s") == 0) {
-            weighted = false;
-        } else {
-            fprintf(stderr, "usage: %s [--weighted | --standard] < input\n", argv[0]);
-            return EXIT_FAILURE;
-        }
-    }
-
+int main(void) {
     LineBuffer line = {NULL, 0};
     char *first_text = next_content_line(stdin, &line);
     int status;
@@ -624,7 +573,7 @@ int main(int argc, char *argv[]) {
         // milestone mode starts with a '[' on the very first line
         status = run_milestone(stdin, &line);
     } else {
-        status = run_search(stdin, &line, first_text, weighted);
+        status = run_search(stdin, &line, first_text);
     }
     free(line.text);
     return status;
