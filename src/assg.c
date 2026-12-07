@@ -126,6 +126,7 @@ void heap_decrease_key(MinHeap *heap, int index, int new_g, int new_h) {
     heapify_up(heap, index);
 }
 
+
 bool heap_is_empty(const MinHeap *heap) {
     return heap->size == 0;
 }
@@ -263,6 +264,35 @@ static int manhattan(long long x1, long long y1, long long x2, long long y2) {
     return (int)(dx + dy);
 }
 
+
+/* Calculate terrain weight based on distance from the goal */
+static int terrain_weight(int h, int hmax) {
+    if (hmax == 0) {
+        return 5;
+    }
+
+    return (5 * hmax - 4 * h) / hmax;
+}
+
+/* Calculate Weighted A* priority */
+static int weighted_f(int g, int h, int hmax) {
+    int w = terrain_weight(h, hmax);
+    return g + w * h;
+}
+
+/* Decrease key using Weighted A* priority */
+static void heap_decrease_key_weighted(
+    MinHeap *heap, int index, int new_g, int new_h, int hmax
+) {
+    Node *n = heap->data[index];
+
+    n->g = new_g;
+    n->h = new_h;
+    n->f = weighted_f(new_g, new_h, hmax);
+
+    heapify_up(heap, index);
+}
+
 static void run_astar(char *line, int size) {
     int sx, sy, ex, ey;
 
@@ -322,6 +352,23 @@ static void run_astar(char *line, int size) {
     }
     long long width = max_x - min_x + 1;
     long long height = max_y - min_y + 1;
+    /* Calculate Hmax using the four bounding-box corners */
+    int h_sw = manhattan(min_x, min_y, ex, ey);
+    int h_se = manhattan(max_x, min_y, ex, ey);
+    int h_nw = manhattan(min_x, max_y, ex, ey);
+    int h_ne = manhattan(max_x, max_y, ex, ey);
+
+    int hmax = h_sw;
+
+    if (h_se > hmax) {
+        hmax = h_se;
+    }
+    if (h_nw > hmax) {
+        hmax = h_nw;
+    }
+    if (h_ne > hmax) {
+        hmax = h_ne;
+    }
     printf("SW Corner:\n(%d, %d), %lld, %lld\n", (int)min_x, (int)min_y, width, height);
 
     /* ---- grid: one byte per cell, flags for wall / closed ---- */
@@ -342,7 +389,9 @@ static void run_astar(char *line, int size) {
     ClosedList closed;
     heap_init(&open);
     closed_list_init(&closed);
-    heap_insert(&open, create_node(sx, sy, 0, manhattan(sx, sy, ex, ey), NULL));
+    Node *start = create_node(sx, sy, 0, manhattan(sx, sy, ex, ey), NULL);
+    start->f = weighted_f(start->g, start->h, hmax);
+    heap_insert(&open, start);
 
     static const int dx[4] = {-1, 1, 0, 0};   /* left, right, top, bottom */
     static const int dy[4] = {0, 0, 1, -1};
@@ -350,7 +399,7 @@ static void run_astar(char *line, int size) {
 
     while (1) {
         if (heap_is_empty(&open)) {      /* nothing left to explore: failure */
-            printf("\nF\n");
+            printf("F");
             break;
         }
         Node *cur = heap_extract_min(&open);
@@ -376,13 +425,18 @@ static void run_astar(char *line, int size) {
             int h = manhattan(nx, ny, ex, ey);
             int idx = heap_find(&open, (int)nx, (int)ny);
             if (idx == -1) {
-                heap_insert(&open, create_node((int)nx, (int)ny, g, h, cur));
+                Node *next = create_node((int)nx, (int)ny, g, h, cur);
+                next->f = weighted_f(g, h, hmax);
+                heap_insert(&open, next);
             } else if (g < open.data[idx]->g) {
                 open.data[idx]->parent = cur;
-                heap_decrease_key(&open, idx, g, h);
+                heap_decrease_key_weighted(&open, idx, g, h, hmax);
+
             }
         }
+        if (!heap_is_empty(&open)) {
         printf("P\n");
+}
     }
 
     if (goal != NULL) {
